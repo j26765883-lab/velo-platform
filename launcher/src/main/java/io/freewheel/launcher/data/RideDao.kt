@@ -11,11 +11,12 @@ interface RideDao {
     @Insert
     suspend fun insert(ride: RideRecord): Long
 
-    @Query("SELECT * FROM rides ORDER BY startTime DESC LIMIT :limit")
-    fun getRecentRides(limit: Int = 5): Flow<List<RideRecord>>
+    // --- UPDATED: Only get rides for the active user ---
+    @Query("SELECT * FROM rides WHERE profileId = :profileId ORDER BY startTime DESC LIMIT :limit")
+    fun getRecentRides(profileId: Int, limit: Int = 5): Flow<List<RideRecord>>
 
-    @Query("SELECT * FROM rides ORDER BY startTime DESC")
-    fun getAllRides(): Flow<List<RideRecord>>
+    @Query("SELECT * FROM rides WHERE profileId = :profileId ORDER BY startTime DESC")
+    fun getAllRides(profileId: Int): Flow<List<RideRecord>>
 
     @Query("SELECT * FROM rides ORDER BY startTime DESC")
     fun getAllRidesCursor(): Cursor
@@ -26,9 +27,14 @@ interface RideDao {
     @Query("DELETE FROM rides WHERE id = :id")
     suspend fun deleteById(id: Long)
 
-    @Query("DELETE FROM rides")
-    suspend fun deleteAll()
+    // --- REPLACED deleteAll() WITH THIS ---
+    @Query("DELETE FROM rides WHERE profileId = :profileId")
+    suspend fun clearHistoryForProfile(profileId: Int)
 
-    @Query("SELECT COUNT(*) FROM rides")
-    suspend fun count(): Int
+    // Optional: Keep this if you ever want a "Factory Reset" button
+    @Query("DELETE FROM rides")
+    suspend fun nukeEntireDatabase()
+
+    @Query("SELECT COUNT(*) FROM rides WHERE profileId = :profileId")
+    suspend fun count(profileId: Int): Int
 }

@@ -1,11 +1,16 @@
 package io.freewheel.launcher
 
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
+import android.util.Log
 import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
@@ -16,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.freewheel.launcher.data.HomeTile
 import io.freewheel.launcher.data.RideSummary
@@ -108,6 +114,15 @@ class MainActivity : ComponentActivity() {
         viewModelRef?.loadApps()
         // Automatically check if a ride was finished in the overlay while we were in a media app
         viewModelRef?.checkPendingOverlaySummary()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Re-enforce immersive mode whenever the window regains focus
+        // (e.g., when the on-screen keyboard closes)
+        if (hasFocus) {
+            hideSystemUI()
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -277,15 +292,25 @@ fun LauncherApp(vm: LauncherViewModel, onRequestOverlay: (onGranted: () -> Unit)
             )
         }
 
-        // First-run setup wizard
+        // First-run setup wizard OR Add New Rider
         currentScreen == Screen.SETUP -> {
+            // Check if we already have profiles in the database
+            val allProfiles = vm.allProfiles.collectAsState().value
+            val isFirstRun = allProfiles.isEmpty()
+
             SetupWizardScreen(
+                isFirstRun = isFirstRun, // Pass the state to the UI
                 onComplete = { profile ->
                     vm.completeSetup(profile)
                     currentScreen = Screen.HOME
                 },
                 onSkip = {
-                    vm.skipSetup()
+                    if (isFirstRun) {
+                        // First run: Create the default "Rider" profile
+                        vm.skipSetup()
+                    }
+                    // If NOT first run, we just skip calling vm.skipSetup()
+                    // which cancels the creation process and drops them back Home.
                     currentScreen = Screen.HOME
                 },
             )
@@ -362,7 +387,7 @@ fun LauncherApp(vm: LauncherViewModel, onRequestOverlay: (onGranted: () -> Unit)
                     }
                     context.startActivity(Intent.createChooser(sendIntent, "Export Rides"))
                 },
-                onClearRides = { vm.clearRideHistory() },
+                onClearRides = { profileId -> vm.clearRideHistory(profileId) },
                 onOpenSystemSettings = {
                     context.startActivity(Intent(android.provider.Settings.ACTION_SETTINGS).apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -376,6 +401,13 @@ fun LauncherApp(vm: LauncherViewModel, onRequestOverlay: (onGranted: () -> Unit)
                 onTogglePin = { _, _ -> },
                 autoRestartBridge = autoRestartBridge,
                 onAutoRestartBridgeChange = { vm.setAutoRestartBridge(it) },
+                // User Profiles
+                activeProfile = vm.userProfile.collectAsState().value,
+                allProfiles = vm.allProfiles.collectAsState().value,
+                onSwitchProfile = { vm.switchProfile(it) },
+                onCreateNewProfile = { currentScreen = Screen.SETUP },
+                onDeleteProfile = { vm.deleteProfile(it) },
+                onUpdateProfile = { updatedProfile -> vm.updateProfile(updatedProfile) },
                 // Diagnostics
                 diagnosticsState = DiagnosticsState(
                     connected = bridgeConnected,
@@ -624,6 +656,10 @@ fun LauncherApp(vm: LauncherViewModel, onRequestOverlay: (onGranted: () -> Unit)
                 },
                 onDismissUpdate = { /* TODO: suppress for this version */ },
                 currentTime = currentTime,
+                activeProfile = vm.userProfile.collectAsState().value,
+                allProfiles = vm.allProfiles.collectAsState().value,
+                onSwitchProfile = { vm.switchProfile(it) },
+                onCreateNewProfile = { currentScreen = Screen.SETUP },
             )
         }
     }

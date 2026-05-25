@@ -82,6 +82,13 @@ class VeloContentProvider : ContentProvider() {
         }
     }
 
+    private fun getActiveProfileId(): Int {
+        val prefs = context?.getSharedPreferences("velolauncher", android.content.Context.MODE_PRIVATE)
+        val id = prefs?.getInt("active_profile_id", -1) ?: -1
+        // Fallback to 1 if no profile is explicitly active (safety net)
+        return if (id != -1) id else 1
+    }
+
     private fun queryWorkouts(): Cursor {
         val workouts = workoutRepo.getWorkouts()
         val cursor = MatrixCursor(arrayOf(
@@ -131,7 +138,8 @@ class VeloContentProvider : ContentProvider() {
         ))
         // Profile query is synchronous via a direct SQL query
         val profileDb = db.openHelper.readableDatabase
-        val c = profileDb.query("SELECT * FROM user_profile WHERE id = 1")
+        val activeId = getActiveProfileId()
+        val c = profileDb.query("SELECT * FROM user_profile WHERE id = $activeId")
         if (c.moveToFirst()) {
             cursor.addRow(arrayOf(
                 c.getString(c.getColumnIndexOrThrow("displayName")),
@@ -173,7 +181,8 @@ class VeloContentProvider : ContentProvider() {
             "ftp", "maxHeartRate", "weightLbs", "age",
         ))
         val profileDb = db.openHelper.readableDatabase
-        val c = profileDb.query("SELECT * FROM user_profile WHERE id = 1")
+        val activeId = getActiveProfileId()
+        val c = profileDb.query("SELECT ftp, weightLbs FROM user_profile WHERE id = $activeId")
         if (c.moveToFirst()) {
             val ftp = c.getInt(c.getColumnIndexOrThrow("ftp"))
             val maxHr = c.getInt(c.getColumnIndexOrThrow("maxHeartRate"))
@@ -303,8 +312,10 @@ class VeloContentProvider : ContentProvider() {
     }
 
     private fun insertRide(values: ContentValues): Uri? {
+        val activeId = getActiveProfileId()
 
         val ride = RideRecord(
+            profileId = values.getAsInteger("profileId") ?: activeId,
             startTime = values.getAsLong("startTime") ?: System.currentTimeMillis(),
             durationSeconds = values.getAsInteger("durationSeconds") ?: 0,
             calories = values.getAsInteger("calories") ?: 0,
@@ -324,6 +335,7 @@ class VeloContentProvider : ContentProvider() {
         // Insert synchronously on the calling thread (ContentProvider handles threading)
         val id = db.openHelper.writableDatabase.let { sqlDb ->
             val cv = android.content.ContentValues().apply {
+                put("profileId", ride.profileId)
                 put("startTime", ride.startTime)
                 put("durationSeconds", ride.durationSeconds)
                 put("calories", ride.calories)
@@ -357,8 +369,9 @@ class VeloContentProvider : ContentProvider() {
 
     private fun updateProfile(values: ContentValues): Int {
         val sqlDb = db.openHelper.writableDatabase
+        val activeId = getActiveProfileId()
         // Check if profile exists
-        val c = sqlDb.query("SELECT id FROM user_profile WHERE id = 1")
+        val c = sqlDb.query("SELECT id FROM user_profile WHERE id = $activeId")
         val exists = c.moveToFirst()
         c.close()
 
@@ -372,12 +385,12 @@ class VeloContentProvider : ContentProvider() {
         if (values.containsKey("maxHeartRate")) cv.put("maxHeartRate", values.getAsInteger("maxHeartRate"))
 
         return if (exists) {
-            val rows = sqlDb.update("user_profile", 0, cv, "id = ?", arrayOf("1"))
+            val rows = sqlDb.update("user_profile", 0, cv, "id = ?", arrayOf(activeId.toString()))
             context?.contentResolver?.notifyChange(URI_PROFILE, null)
             context?.contentResolver?.notifyChange(URI_FITNESS_CONFIG, null)
             rows
         } else {
-            cv.put("id", 1)
+            cv.put("id", activeId)
             sqlDb.insert("user_profile", 0, cv)
             context?.contentResolver?.notifyChange(URI_PROFILE, null)
             context?.contentResolver?.notifyChange(URI_FITNESS_CONFIG, null)

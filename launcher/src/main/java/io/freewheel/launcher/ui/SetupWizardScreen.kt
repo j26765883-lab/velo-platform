@@ -35,6 +35,7 @@ private enum class WizardStep { WELCOME, PROFILE, BODY, FITNESS, DONE }
 
 @Composable
 fun SetupWizardScreen(
+    isFirstRun: Boolean = true,
     onComplete: (UserProfile) -> Unit,
     onSkip: () -> Unit,
 ) {
@@ -135,10 +136,10 @@ fun SetupWizardScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Skip / Back
+                // Skip / Back / Cancel
                 if (step == WizardStep.WELCOME) {
                     TextButton(onClick = onSkip) {
-                        Text("Skip Setup", color = TextMuted, fontSize = 14.sp)
+                        Text(if (isFirstRun) "Skip Setup" else "Cancel", color = TextMuted, fontSize = 14.sp)
                     }
                 } else if (step != WizardStep.DONE) {
                     TextButton(onClick = {

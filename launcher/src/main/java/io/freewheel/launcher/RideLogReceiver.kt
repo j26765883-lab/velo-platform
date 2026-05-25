@@ -34,10 +34,17 @@ class RideLogReceiver : BroadcastReceiver() {
         val workoutId = intent.getStringExtra("workout_id")
         val workoutName = intent.getStringExtra("workout_name")
         val timestamp = intent.getLongExtra("timestamp", System.currentTimeMillis())
+        val prefs = context.getSharedPreferences("velolauncher", Context.MODE_PRIVATE)
+        val activeId = prefs.getInt("active_profile_id", 1).takeIf { it != -1 } ?: 1
 
-        Log.d(TAG, "Received ride log from $sourcePackage: ${durationSeconds}s, ${calories}cal")
+        // Allow the intent to override it if the external app provides one, otherwise fallback to Active User
+        val targetProfileId = intent.getIntExtra("profile_id", activeId)
+        // --------------------------------------------------------------
+
+        Log.d(TAG, "Received ride log from $sourcePackage: ${durationSeconds}s, ${calories}cal for Profile $targetProfileId")
 
         val ride = RideRecord(
+            profileId = targetProfileId,
             startTime = timestamp,
             durationSeconds = durationSeconds,
             calories = calories,
@@ -59,7 +66,7 @@ class RideLogReceiver : BroadcastReceiver() {
             try {
                 val db = RideDatabase.getInstance(context)
                 db.rideDao().insert(ride)
-                Log.d(TAG, "Ride logged successfully from $sourcePackage")
+                Log.d(TAG, "Ride logged successfully to Profile $targetProfileId from $sourcePackage")
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to log ride", e)
             } finally {

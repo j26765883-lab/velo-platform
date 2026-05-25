@@ -14,6 +14,7 @@ import io.freewheel.launcher.data.HomeTile
 import io.freewheel.launcher.data.MediaApp
 import io.freewheel.launcher.data.MediaApps
 import io.freewheel.launcher.data.RideDatabase
+import io.freewheel.launcher.data.RideRecord
 import io.freewheel.launcher.data.UserProfile
 import io.freewheel.launcher.data.Workout
 import io.freewheel.launcher.data.WorkoutRepository
@@ -33,6 +34,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 sealed class RideNavigationEvent {
@@ -66,6 +69,32 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val workoutAppRegistry = WorkoutAppRegistry(application)
     private val updateManager = UpdateManager(application, viewModelScope)
 
+    // --- Exposed state: User profile (Multi-User) ---
+    // Moved to the top so it is initialized BEFORE ride queries try to use it
+    private val _setupComplete = MutableStateFlow<Boolean?>(null) // null = loading
+    val setupComplete: StateFlow<Boolean?> = _setupComplete.asStateFlow()
+
+    private val activeProfileIdKey = "active_profile_id"
+    private val _activeProfileId = MutableStateFlow(prefs.getInt(activeProfileIdKey, -1))
+
+    // Expose ALL profiles for a "Switch User" screen
+    val allProfiles: StateFlow<List<UserProfile>> = userProfileDao.getAllProfiles()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // Dynamically load the active user based on the selected ID
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val userProfile: StateFlow<UserProfile?> = _activeProfileId
+        .flatMapLatest { id ->
+            if (id != -1) userProfileDao.getProfileById(id)
+            else kotlinx.coroutines.flow.flowOf(null)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    fun switchProfile(profileId: Int) {
+        _activeProfileId.value = profileId
+        prefs.edit().putInt(activeProfileIdKey, profileId).apply()
+    }
+
     // --- Exposed state: Service status ---
     private val _serviceStatus = MutableStateFlow(ServiceStatus())
     val serviceStatus: StateFlow<ServiceStatus> = _serviceStatus.asStateFlow()
@@ -79,13 +108,21 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val workoutApps get() = workoutAppRegistry.apps
 
     // --- Exposed state: Ride history ---
-    val recentRides: StateFlow<List<io.freewheel.launcher.data.RideRecord>> =
-        rideRepository.getRecentRides(5)
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val recentRides: StateFlow<List<RideRecord>> = _activeProfileId
+        .flatMapLatest { id ->
+            if (id != -1) rideRepository.getRecentRides(id)
+            else kotlinx.coroutines.flow.flowOf(emptyList<RideRecord>())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val allRides: StateFlow<List<io.freewheel.launcher.data.RideRecord>> =
-        rideRepository.getAllRides()
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val allRides: StateFlow<List<RideRecord>> = _activeProfileId
+        .flatMapLatest { id ->
+            if (id != -1) rideRepository.getAllRides(id)
+            else kotlinx.coroutines.flow.flowOf(emptyList<RideRecord>())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // --- Ride navigation ---
     private val _rideNavigationEvent = MutableStateFlow<RideNavigationEvent?>(null)
@@ -159,13 +196,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val updateAvailableCount: StateFlow<Int> = updateManager.availableUpdates
         .map { it.size }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
-
-    // --- Exposed state: User profile ---
-    private val _setupComplete = MutableStateFlow<Boolean?>(null) // null = loading
-    val setupComplete: StateFlow<Boolean?> = _setupComplete.asStateFlow()
-
-    val userProfile: StateFlow<UserProfile?> = userProfileDao.getProfile()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     // --- Exposed state: Workout flow ---
     private val _selectedWorkout = MutableStateFlow<Workout?>(null)
@@ -321,7 +351,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     /** Called after countdown completes for stats-only and free ride workouts */
     fun beginRide() {
-        rideSessionManager.startRide()
+        val activeId = _activeProfileId.value.takeIf { it != -1 } ?: 1
+        rideSessionManager.startRide(activeId)
     }
 
     fun startWorkoutWithMedia() {
@@ -337,7 +368,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun launchMediaOverlay() {
         val workout = _selectedWorkout.value ?: return
         val media = _selectedMedia.value ?: return
-        rideSessionManager.startRide()
+        val activeId = _activeProfileId.value.takeIf { it != -1 } ?: 1
+        rideSessionManager.startRide(activeId)
         val app = getApplication<Application>()
         val serviceIntent = Intent(app, io.freewheel.launcher.overlay.RideOverlayService::class.java).apply {
             action = "io.freewheel.launcher.OVERLAY_START"
@@ -393,29 +425,57 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     private fun checkSetupComplete() {
         viewModelScope.launch {
-            val hasProfile = userProfileDao.count() > 0
-            _setupComplete.value = hasProfile
+            val count = userProfileDao.count()
+
+            // If profiles exist but no active profile is set, default to the first one
+            if (count > 0 && _activeProfileId.value == -1) {
+                val firstProfileId = userProfileDao.getAllProfiles().first().firstOrNull()?.id ?: -1
+                if (firstProfileId != -1) switchProfile(firstProfileId)
+            }
+
+            _setupComplete.value = count > 0
         }
     }
 
     fun completeSetup(profile: UserProfile) {
         viewModelScope.launch {
-            userProfileDao.upsert(profile)
+            // id = 0 tells Room to auto-generate a new ID
+            val newId = userProfileDao.upsert(profile.copy(id = 0))
+            switchProfile(newId.toInt())
             _setupComplete.value = true
         }
     }
 
     fun skipSetup() {
         viewModelScope.launch {
-            // Create minimal profile so wizard doesn't show again
-            userProfileDao.upsert(UserProfile(displayName = "Rider"))
+            val newId = userProfileDao.upsert(UserProfile(id = 0, displayName = "Rider"))
+            switchProfile(newId.toInt())
             _setupComplete.value = true
         }
     }
 
     fun updateProfile(profile: UserProfile) {
         viewModelScope.launch {
+            // This maintains the existing ID, so it updates the current row
             userProfileDao.upsert(profile.copy(updatedAt = System.currentTimeMillis()))
+        }
+    }
+
+    fun deleteProfile(profileId: Int) {
+        viewModelScope.launch {
+            rideRepository.clearHistoryForProfile(profileId)
+            userProfileDao.deleteProfile(profileId)
+            // If we deleted the active profile, reset to another one or trigger setup
+            if (_activeProfileId.value == profileId) {
+                val remaining = userProfileDao.getAllProfiles().first()
+                if (remaining.isNotEmpty()) {
+                    switchProfile(remaining.first().id)
+                } else {
+                    prefs.edit().remove(activeProfileIdKey).apply()
+                    _activeProfileId.value = -1
+                    _setupComplete.value = false // Triggers SetupWizard again
+                }
+            }
         }
     }
 
@@ -436,9 +496,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun clearRideHistory() {
+    fun clearRideHistory(profileId: Int) {
         viewModelScope.launch {
-            rideRepository.deleteAll()
+            rideRepository.clearHistoryForProfile(profileId)
         }
     }
 

@@ -78,6 +78,7 @@ class RideSessionManager(
     val rideConnected: StateFlow<Boolean> get() = bridge.connected
 
     // Internal state
+    private var sessionProfileId = 1
     private var rideStartTime = 0L
     private var ridePowerSum = 0L
     private var rideRpmSum = 0L
@@ -92,8 +93,10 @@ class RideSessionManager(
     private var workoutWatcherJob: Job? = null
     private var lastSampleTime = 0L
 
-    fun startRide() {
+    fun startRide(profileId: Int) {
         if (_rideActive.value) return
+
+        sessionProfileId = profileId
 
         // Start workout on the bridge
         val ok = bridge.startWorkout()
@@ -195,6 +198,7 @@ class RideSessionManager(
         scope.launch {
             rideRepository.insert(
                 RideRecord(
+                    profileId = sessionProfileId,
                     startTime = rideStartTime,
                     durationSeconds = elapsed,
                     calories = _rideCalories.value,

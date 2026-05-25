@@ -14,12 +14,14 @@ class RideRepository(context: Context) {
 
     private val db = RideDatabase.getInstance(context)
 
-    fun getRecentRides(limit: Int = 5): Flow<List<RideRecord>> {
-        return db.rideDao().getRecentRides(limit)
-    }
+    fun getRecentRides(profileId: Int): Flow<List<RideRecord>> = db.rideDao().getRecentRides(profileId)
 
-    fun getAllRides(): Flow<List<RideRecord>> {
-        return db.rideDao().getAllRides()
+    fun getAllRides(profileId: Int): Flow<List<RideRecord>> = db.rideDao().getAllRides(profileId)
+
+    suspend fun clearHistoryForProfile(profileId: Int) {
+        withContext(Dispatchers.IO) {
+            db.rideDao().clearHistoryForProfile(profileId)
+        }
     }
 
     suspend fun insert(ride: RideRecord): Long {
@@ -34,29 +36,21 @@ class RideRepository(context: Context) {
         }
     }
 
-    suspend fun deleteAll() {
-        withContext(Dispatchers.IO) {
-            db.rideDao().deleteAll()
-        }
-    }
-
-    suspend fun count(): Int {
+    // --- UPDATED: Pass profileId so it counts rides for the specific user ---
+    suspend fun count(profileId: Int): Int {
         return withContext(Dispatchers.IO) {
-            db.rideDao().count()
+            db.rideDao().count(profileId)
         }
     }
 
     fun exportCsv(rides: List<RideRecord>): String {
-        val sb = StringBuilder()
-        sb.appendLine("Date,Duration (min),Calories,Avg RPM,Avg Power (W),Max Power (W),Avg Speed (mph),Distance (mi),Avg Resistance")
-        val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
-        for (r in rides) {
-            sb.appendLine(
-                "${fmt.format(Date(r.startTime))},${r.durationSeconds / 60},${r.calories}," +
-                "${r.avgRpm},${r.avgPowerWatts},${r.maxPowerWatts}," +
-                "${"%.1f".format(r.avgSpeedMph)},${"%.2f".format(r.distanceMiles)},${r.avgResistance}"
-            )
+        if (rides.isEmpty()) return "No rides to export."
+        val builder = java.lang.StringBuilder()
+        builder.append("Start Time,Duration (s),Distance (mi),Calories,Avg Power (W),Max Power (W),Avg RPM,Avg Resistance,Avg Heart Rate\n")
+        for (ride in rides) {
+            val date = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(ride.startTime))
+            builder.append("$date,${ride.durationSeconds},${ride.distanceMiles},${ride.calories},${ride.avgPowerWatts},${ride.maxPowerWatts},${ride.avgRpm},${ride.avgResistance},${ride.avgHeartRate}\n")
         }
-        return sb.toString()
+        return builder.toString()
     }
 }

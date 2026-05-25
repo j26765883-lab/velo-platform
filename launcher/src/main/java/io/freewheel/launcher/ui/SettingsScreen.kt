@@ -4,13 +4,18 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -19,6 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.freewheel.launcher.BuildConfig
 import io.freewheel.launcher.data.AppInfo
@@ -26,10 +32,11 @@ import io.freewheel.launcher.service.ServiceStatus
 import io.freewheel.launcher.update.AppUpdate
 import io.freewheel.launcher.update.UpdateStatus
 import io.freewheel.launcher.ui.theme.*
+import io.freewheel.launcher.data.UserProfile
 
 private enum class SettingsCategory(val label: String) {
     SERVICES("Services"),
-    RIDE_DATA("Ride Data"),
+    USER_PROFILES("User Profiles"),
     DISPLAY("Display"),
     HOME_TILES("Home Tiles"),
     DIAGNOSTICS("Diagnostics"),
@@ -45,7 +52,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onRestartBridge: () -> Unit,
     onExportRides: () -> Unit,
-    onClearRides: () -> Unit,
+    onClearRides: (Int) -> Unit,
     onOpenSystemSettings: () -> Unit,
     dimTimeoutMinutes: Int = 5,
     offTimeoutMinutes: Int = 15,
@@ -59,6 +66,13 @@ fun SettingsScreen(
     defaultFitnessApp: String = "io.freewheel.freeride",
     fitnessApps: List<AppInfo> = emptyList(),
     onDefaultFitnessAppChange: (String) -> Unit = {},
+    // User Profiles
+    activeProfile: UserProfile? = null,
+    allProfiles: List<UserProfile> = emptyList(),
+    onSwitchProfile: (Int) -> Unit = {},
+    onCreateNewProfile: () -> Unit = {},
+    onDeleteProfile: (Int) -> Unit = {},
+    onUpdateProfile: (UserProfile) -> Unit = {},
     // Diagnostics
     diagnosticsState: DiagnosticsState = DiagnosticsState(),
     onToggleRawMonitor: (Boolean) -> Unit = {},
@@ -175,10 +189,118 @@ fun SettingsScreen(
                             onCheckedChange = onAutoRestartBridgeChange,
                         )
                     }
-                    SettingsCategory.RIDE_DATA -> {
-                        PaneTitle("Ride Data")
+                    SettingsCategory.USER_PROFILES -> {
+                        PaneTitle("User Profiles")
 
-                        // Default fitness app picker
+                        var profileToEdit by remember { mutableStateOf<UserProfile?>(null) }
+
+                        if (profileToEdit != null) {
+                            EditProfileDialog(
+                                profile = profileToEdit!!,
+                                onDismiss = { profileToEdit = null },
+                                onSave = { updatedProfile ->
+                                    onUpdateProfile(updatedProfile)
+                                    profileToEdit = null
+                                }
+                            )
+                        }
+
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)
+                        ) {
+                            for (profile in allProfiles) {
+                                val isActive = profile.id == activeProfile?.id
+                                var showDeleteConfirm by remember { mutableStateOf(false) }
+
+                                // Delete Confirmation Dialog for this specific row
+                                if (showDeleteConfirm) {
+                                    AlertDialog(
+                                        onDismissRequest = { showDeleteConfirm = false },
+                                        title = { Text("Delete Profile?", fontWeight = FontWeight.Bold) },
+                                        text = { Text("Are you sure you want to delete ${profile.displayName.ifBlank { "this rider" }}? All associated data will be lost.") },
+                                        confirmButton = {
+                                            TextButton(onClick = {
+                                                onDeleteProfile(profile.id)
+                                                showDeleteConfirm = false
+                                            }) {
+                                                Text("Delete", color = StatusRed, fontWeight = FontWeight.Bold)
+                                            }
+                                        },
+                                        dismissButton = {
+                                            TextButton(onClick = { showDeleteConfirm = false }) {
+                                                Text("Cancel", color = TextPrimary)
+                                            }
+                                        }
+                                    )
+                                }
+
+                                // Profile Card
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        // Highlight background if active
+                                        .background(if (isActive) NeonAccent.copy(alpha = 0.1f) else DarkBackground)
+                                        // Add border if active
+                                        .border(1.dp, if (isActive) NeonAccent else SurfaceBorder, RoundedCornerShape(12.dp))
+                                        .clickable { onSwitchProfile(profile.id) }
+                                        .padding(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            Icons.Default.Person,
+                                            contentDescription = null,
+                                            tint = if (isActive) NeonAccent else TextSecondary,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                        Spacer(Modifier.width(12.dp))
+                                        Text(
+                                            text = profile.displayName.ifBlank { "Rider ${profile.id}" },
+                                            style = MaterialTheme.typography.bodyLarge.copy(
+                                                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium
+                                            ),
+                                            color = if (isActive) NeonAccent else TextPrimary
+                                        )
+
+                                        // "ACTIVE" Badge
+                                        if (isActive) {
+                                            Spacer(Modifier.width(12.dp))
+                                            Box(
+                                                modifier = Modifier
+                                                    .background(NeonAccent, RoundedCornerShape(4.dp))
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            ) {
+                                                Text("ACTIVE", color = DarkBackground, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold))
+                                            }
+                                        }
+                                    }
+
+                                    Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+                                        IconButton(onClick = { profileToEdit = profile }) {
+                                            Icon(Icons.Default.Edit, contentDescription = "Edit", tint = TextPrimary)
+                                        }
+                                        IconButton(onClick = { showDeleteConfirm = true }) {
+                                            Icon(Icons.Default.Delete, contentDescription = "Delete", tint = StatusRed)
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Add New Rider Button
+                            OutlinedButton(
+                                onClick = onCreateNewProfile,
+                                modifier = Modifier.fillMaxWidth().height(56.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = NeonAccent)
+                            ) {
+                                Text("+ Add New Rider", fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        PaneTitle("Data Management")
+
                         FitnessAppPicker(
                             selectedPackage = defaultFitnessApp,
                             fitnessApps = fitnessApps,
@@ -186,6 +308,30 @@ fun SettingsScreen(
                         )
 
                         Spacer(Modifier.height(8.dp))
+
+                        var showClearHistoryConfirm by remember { mutableStateOf(false) }
+
+                        if (showClearHistoryConfirm && activeProfile != null) {
+                            AlertDialog(
+                                onDismissRequest = { showClearHistoryConfirm = false },
+                                title = { Text("Clear Ride History?", fontWeight = FontWeight.Bold) },
+                                text = { Text("Are you sure you want to permanently delete all ride records for ${activeProfile.displayName}? This will not affect other riders.") },
+                                confirmButton = {
+                                    TextButton(onClick = {
+                                        onClearRides(activeProfile.id) // <--- Pass the ID here!
+                                        showClearHistoryConfirm = false
+                                    }) {
+                                        Text("Clear History", color = StatusRed, fontWeight = FontWeight.Bold)
+                                    }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = { showClearHistoryConfirm = false }) {
+                                        Text("Cancel", color = TextPrimary)
+                                    }
+                                }
+                            )
+                        }
+
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
@@ -197,7 +343,7 @@ fun SettingsScreen(
                                 Text("Export CSV")
                             }
                             OutlinedButton(
-                                onClick = onClearRides,
+                                onClick = { showClearHistoryConfirm = true },
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = HeartRateRed),
                                 modifier = Modifier.height(48.dp),
                             ) {
@@ -694,4 +840,98 @@ private fun InfoRow(label: String, value: String) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
         Text(value, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
     }
+}
+
+@Composable
+private fun EditProfileDialog(
+    profile: UserProfile,
+    onDismiss: () -> Unit,
+    onSave: (UserProfile) -> Unit
+) {
+    var name by remember { mutableStateOf(profile.displayName) }
+    var weight by remember { mutableStateOf(profile.weightLbs.toString()) }
+    var height by remember { mutableStateOf(profile.heightInches.toString()) }
+    var age by remember { mutableStateOf(profile.age.toString()) }
+    var ftp by remember { mutableStateOf(profile.ftp.toString()) }
+    var maxHr by remember { mutableStateOf(profile.maxHeartRate.toString()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit Profile", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Display Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = weight,
+                    onValueChange = { weight = it },
+                    label = { Text("Weight (lbs)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = height,
+                    onValueChange = { height = it },
+                    label = { Text("Height (in)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = age,
+                    onValueChange = { age = it },
+                    label = { Text("Age") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = ftp,
+                    onValueChange = { ftp = it },
+                    label = { Text("FTP") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = maxHr,
+                    onValueChange = { maxHr = it },
+                    label = { Text("Max Heart Rate") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onSave(
+                    profile.copy(
+                        displayName = name,
+                        weightLbs = weight.toIntOrNull() ?: profile.weightLbs,
+                        heightInches = height.toIntOrNull() ?: profile.heightInches,
+                        age = age.toIntOrNull() ?: profile.age,
+                        ftp = ftp.toIntOrNull() ?: profile.ftp,
+                        maxHeartRate = maxHr.toIntOrNull() ?: profile.maxHeartRate
+                    )
+                )
+            }) {
+                Text("Save", color = NeonAccent, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = TextPrimary)
+            }
+        }
+    )
 }

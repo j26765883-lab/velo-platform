@@ -9,14 +9,17 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface UserProfileDao {
-    @Query("SELECT * FROM user_profile WHERE id = 1")
-    fun getProfile(): Flow<UserProfile?>
+    @Query("SELECT * FROM user_profile")
+    fun getAllProfiles(): Flow<List<UserProfile>>
 
-    @Query("SELECT * FROM user_profile WHERE id = 1")
-    suspend fun getProfileOnce(): UserProfile?
+    @Query("SELECT * FROM user_profile WHERE id = :profileId")
+    fun getProfileById(profileId: Int): Flow<UserProfile?>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsert(profile: UserProfile)
+    suspend fun upsert(profile: UserProfile): Long // Returns the generated ID
+
+    @Query("DELETE FROM user_profile WHERE id = :profileId")
+    suspend fun deleteProfile(profileId: Int)
 
     @Query("SELECT COUNT(*) FROM user_profile")
     suspend fun count(): Int

@@ -5,7 +5,7 @@ import androidx.room.PrimaryKey
 
 @Entity(tableName = "user_profile")
 data class UserProfile(
-    @PrimaryKey val id: Int = 1, // singleton row
+    @PrimaryKey(autoGenerate = true) val id: Int = 1, // Auto-generates unique IDs
     val displayName: String = "",
     val weightLbs: Int = 0,
     val heightInches: Int = 0,

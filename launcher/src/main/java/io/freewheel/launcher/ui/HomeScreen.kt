@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import io.freewheel.launcher.data.AppInfo
 import io.freewheel.launcher.data.HomeTile
 import io.freewheel.launcher.data.RideRecord
+import io.freewheel.launcher.data.UserProfile
 import io.freewheel.launcher.data.TileCategory
 import io.freewheel.launcher.service.ServiceStatus
 import io.freewheel.launcher.ui.theme.*
@@ -106,6 +107,10 @@ fun HomeScreen(
     onUpdateClick: () -> Unit = {},
     onDismissUpdate: () -> Unit = {},
     currentTime: Long = System.currentTimeMillis(),
+    activeProfile: UserProfile? = null,
+    allProfiles: List<UserProfile> = emptyList(),
+    onSwitchProfile: (Int) -> Unit = {},
+    onCreateNewProfile: () -> Unit = {},
 ) {
     var showAllApps by remember { mutableStateOf(false) }
     var longPressedTile: HomeTile.App? by remember { mutableStateOf(null) }
@@ -169,6 +174,10 @@ fun HomeScreen(
                 onAllAppsClick = { showAllApps = true },
                 onTaskManagerClick = onTaskManagerClick,
                 updateAvailable = updateAvailable,
+                activeProfile = activeProfile,
+                allProfiles = allProfiles,
+                onSwitchProfile = onSwitchProfile,
+                onCreateNewProfile = onCreateNewProfile,
             )
 
             // Update banner
