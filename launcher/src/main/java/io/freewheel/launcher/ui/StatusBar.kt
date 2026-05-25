@@ -89,7 +89,7 @@ fun StatusBar(
                 Icon(Icons.Default.Person, contentDescription = "Profile", tint = TextPrimary, modifier = Modifier.size(20.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = activeProfile?.displayName?.ifBlank { "Rider ${activeProfile.id}" } ?: "Select Profile",
+                    text = activeProfile?.fallbackDisplayName ?: "Select Profile",
                     color = TextPrimary,
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
                 )
@@ -108,7 +108,7 @@ fun StatusBar(
                         modifier = if (isActive) Modifier.background(NeonAccent.copy(alpha = 0.1f)) else Modifier,
                         text = {
                             Text(
-                                text = profile.displayName.ifBlank { "Rider ${profile.id}" },
+                                text = profile.fallbackDisplayName,
                                 color = if (isActive) NeonAccent else TextPrimary,
                                 // Make the text bold for the active profile
                                 fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal
