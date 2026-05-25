@@ -201,7 +201,8 @@ class VeloContentProvider : ContentProvider() {
 
     private fun getProfileFtp(): Float {
         val profileDb = db.openHelper.readableDatabase
-        val c = profileDb.query("SELECT ftp, weightLbs FROM user_profile WHERE id = 1")
+        val activeId = getActiveProfileId()
+        val c = profileDb.query("SELECT ftp, weightLbs FROM user_profile WHERE id = $activeId")
         val ftp = if (c.moveToFirst()) {
             val stored = c.getInt(c.getColumnIndexOrThrow("ftp"))
             if (stored > 0) stored.toFloat()
